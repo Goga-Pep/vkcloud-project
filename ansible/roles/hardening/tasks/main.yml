@@ -1,0 +1,80 @@
+---
+- name: Install firewall and SSH protection
+  ansible.builtin.apt:
+    name: [ufw, fail2ban, openssh-server]
+    update_cache: true
+    state: present
+- name: Deny incoming by default
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+- name: Allow outgoing
+  community.general.ufw:
+    direction: outgoing
+    policy: allow
+- name: Permit management SSH from the trusted source
+  community.general.ufw:
+    rule: allow
+    port: '22'
+    proto: tcp
+    from_ip: "{{ admin_cidr if inventory_hostname in groups['proxy'] else proxy_private_ip }}"
+- name: Permit management SSH from the cloud controller to HAProxy
+  community.general.ufw:
+    rule: allow
+    port: '22'
+    proto: tcp
+    from_ip: "{{ controller_cidr }}"
+  when:
+    - inventory_hostname in groups['proxy']
+    - controller_cidr | default('') | length > 0
+- name: Permit HTTP for the proxy and private application nodes
+  community.general.ufw:
+    rule: allow
+    port: '80'
+    proto: tcp
+    from_ip: "{{ 'any' if inventory_hostname in groups['proxy'] else proxy_private_ip }}"
+- name: Permit public HTTPS only on HAProxy
+  community.general.ufw:
+    rule: allow
+    port: '443'
+    proto: tcp
+  when: inventory_hostname in groups['proxy']
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+- name: Disable password and root SSH logins
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-dubrovin-hardening.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      PubkeyAuthentication yes
+  notify: Reload ssh
+- name: Configure fail2ban
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [sshd]
+      enabled = true
+      backend = systemd
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
+  notify: Restart fail2ban
+- name: Validate OpenSSH configuration before reload
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+- name: Enable protection services
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+- name: Apply validated configuration
+  ansible.builtin.meta: flush_handlers

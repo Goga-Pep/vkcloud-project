@@ -1,0 +1,4 @@
+---
+vault_db_host: "REPLACE_WITH_DATABASE_IP"
+vault_db_password: "REPLACE_WITH_GENERATED_PASSWORD"
+vault_admin_cidr: "REPLACE_WITH_ADMIN_CIDR"

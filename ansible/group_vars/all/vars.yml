@@ -1,0 +1,8 @@
+---
+db_name: flaskapp
+db_user: flaskapp
+db_host: "{{ vault_db_host }}"
+db_password: "{{ vault_db_password }}"
+admin_cidr: "{{ vault_admin_cidr }}"
+proxy_private_ip: 10.44.20.10
+public_ip: "{{ hostvars[groups['proxy'][0]].ansible_host }}"

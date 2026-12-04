@@ -1,0 +1,85 @@
+---
+- name: Install proxy and certificate prerequisites
+  ansible.builtin.apt:
+    name: [haproxy, python3-venv, ca-certificates]
+    state: present
+    update_cache: true
+- name: Install Certbot with IP certificate support
+  ansible.builtin.pip:
+    name: "certbot>=5.4,<6"
+    virtualenv: /opt/certbot
+    virtualenv_command: python3 -m venv
+- name: Create TLS directory
+  ansible.builtin.file:
+    path: /etc/haproxy/certs
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+- name: Check for existing certificate
+  ansible.builtin.stat:
+    path: /etc/letsencrypt/live/dubrovin-ip/fullchain.pem
+  register: cert
+- name: Issue IP certificate
+  when: not cert.stat.exists
+  block:
+    - name: Stop HAProxy for standalone challenge
+      ansible.builtin.service:
+        name: haproxy
+        state: stopped
+    - name: Obtain public certificate
+      ansible.builtin.command:
+        argv:
+          - /opt/certbot/bin/certbot
+          - certonly
+          - --standalone
+          - --non-interactive
+          - --agree-tos
+          - --register-unsafely-without-email
+          - --preferred-profile
+          - shortlived
+          - --ip-address
+          - "{{ public_ip }}"
+          - --cert-name
+          - dubrovin-ip
+  rescue:
+    - name: Restore proxy service after failed issuance
+      ansible.builtin.service:
+        name: haproxy
+        state: started
+    - name: Fail on invalid issuance
+      ansible.builtin.fail:
+        msg: "Let's Encrypt issuance failed. Check public IP and inbound port 80."
+- name: Install certificate renewal helper
+  ansible.builtin.copy:
+    src: deploy-certificate.sh
+    dest: /usr/local/sbin/deploy-haproxy-certificate
+    mode: '0750'
+- name: Assemble certificate bundle
+  ansible.builtin.command: /usr/local/sbin/deploy-haproxy-certificate --assemble-only
+  register: assemble
+  changed_when: "'updated' in assemble.stdout"
+- name: Configure HAProxy
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: '0644'
+    validate: /usr/sbin/haproxy -c -f %s
+  notify: Reload HAProxy
+- name: Enable HAProxy
+  ansible.builtin.service:
+    name: haproxy
+    enabled: true
+    state: started
+- name: Install renewal timer and service
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: '0644'
+  loop: [certbot-dubrovin.service, certbot-dubrovin.timer]
+- name: Enable automatic certificate renewal
+  ansible.builtin.systemd:
+    name: certbot-dubrovin.timer
+    daemon_reload: true
+    state: started
+    enabled: true

@@ -1,0 +1,30 @@
+global
+    log /dev/log local0
+    user haproxy
+    group haproxy
+    daemon
+    ssl-default-bind-options ssl-min-ver TLSv1.2
+
+defaults
+    mode http
+    log global
+    option httplog
+    timeout connect 5s
+    timeout client 30s
+    timeout server 30s
+
+frontend http
+    bind *:80
+    http-request redirect scheme https code 301
+
+frontend https
+    bind *:443 ssl crt /etc/haproxy/certs/dubrovin-ip.pem
+    default_backend app_servers
+
+backend app_servers
+    balance roundrobin
+    option httpchk GET /health
+    http-check expect status 200
+{% for node in groups['app'] %}
+    server {{ node }} {{ hostvars[node].ansible_host }}:80 check inter 2s fall 3 rise 2
+{% endfor %}

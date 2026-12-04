@@ -1,0 +1,8 @@
+project_id       = "REPLACE_WITH_PROJECT_ID"
+admin_cidr       = "203.0.113.10/32"
+image_id         = "REPLACE_WITH_UBUNTU_IMAGE_ID"
+external_network = "internet"
+vm_flavor        = "STD3-2-2"
+db_flavor        = "STD3-2-8"
+ssh_public_key   = "REPLACE_WITH_PUBLIC_KEY"
+# controller_cidr = "10.44.20.8/32"

@@ -1,0 +1,6 @@
+[Unit]
+Description=Renew Let's Encrypt IP certificate
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/opt/certbot/bin/certbot renew --cert-name dubrovin-ip --quiet --pre-hook "/usr/bin/systemctl stop haproxy" --post-hook "/usr/bin/systemctl start haproxy" --deploy-hook /usr/local/sbin/deploy-haproxy-certificate

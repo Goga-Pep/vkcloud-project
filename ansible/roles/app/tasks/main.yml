@@ -1,0 +1,65 @@
+---
+- name: Install application packages
+  ansible.builtin.apt:
+    name: [python3, python3-venv, python3-pip, ca-certificates]
+    state: present
+    update_cache: true
+- name: Create nonprivileged application user
+  ansible.builtin.user:
+    name: flaskapp
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+- name: Create the application directory
+  ansible.builtin.file:
+    path: /opt/simple-webapp-flask
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+- name: Copy project application sources
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../app/{{ item }}"
+    dest: "/opt/simple-webapp-flask/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: [app.py, wsgi.py, requirements.txt, LICENSE]
+  notify: Restart flaskapp
+- name: Install pinned dependencies in the application virtual environment
+  ansible.builtin.pip:
+    requirements: /opt/simple-webapp-flask/requirements.txt
+    virtualenv: /opt/flask-venv
+    virtualenv_command: python3 -m venv
+  notify: Restart flaskapp
+- name: Store runtime credentials on managed host
+  ansible.builtin.template:
+    src: database.json.j2
+    dest: /etc/flaskapp-db.json
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  notify: Restart flaskapp
+- name: Install systemd unit
+  ansible.builtin.copy:
+    src: flaskapp.service
+    dest: /etc/systemd/system/flaskapp.service
+    mode: '0644'
+  notify: Restart flaskapp
+- name: Enable application
+  ansible.builtin.systemd:
+    name: flaskapp
+    daemon_reload: true
+    enabled: true
+    state: started
+- name: Apply application changes
+  ansible.builtin.meta: flush_handlers
+- name: Confirm database health from application server
+  ansible.builtin.uri:
+    url: http://127.0.0.1/health
+    status_code: 200
+  register: health
+  retries: 12
+  delay: 5
+  until: health.status == 200
